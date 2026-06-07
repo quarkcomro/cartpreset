@@ -1,0 +1,4 @@
+# Reserved for the future Symfony back-office implementation.
+# The first MVP uses a small module-local service container in cartpreset.php
+# to keep the ZIP self-contained and installable without Composer.
+services: { }

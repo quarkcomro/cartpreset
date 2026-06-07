@@ -1,0 +1,14 @@
+{
+  "name": "quarkcomro/cartpreset",
+  "description": "PrestaShop 9 module that displays preconfigured carts as catalog products.",
+  "type": "prestashop-module",
+  "license": "MIT",
+  "autoload": {
+    "psr-4": {
+      "CartPreset\\": "src/"
+    }
+  },
+  "require": {
+    "php": ">=8.1"
+  }
+}
