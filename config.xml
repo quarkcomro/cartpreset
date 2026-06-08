@@ -2,8 +2,8 @@
 <module>
   <name>cartpreset</name>
   <displayName><![CDATA[Cart Preset]]></displayName>
-  <version><![CDATA[0.1.0]]></version>
-  <description><![CDATA[Display preconfigured carts as catalog products and add their component products to the shopping cart.]]></description>
+  <version><![CDATA[0.2.0]]></version>
+  <description><![CDATA[Configurable product presets displayed as catalog products and added as real component products to the shopping cart.]]></description>
   <author><![CDATA[QuarkComRO]]></author>
   <tab><![CDATA[front_office_features]]></tab>
   <is_configurable>1</is_configurable>

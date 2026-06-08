@@ -10,7 +10,7 @@ if (!defined('_PS_VERSION_')) {
 final class LoadEventRepository
 {
     /** @param array<string, mixed> $payload */
-    public function add(
+    public function log(
         int $idCart,
         int $idCartPreset,
         int $idCustomer,
@@ -18,17 +18,17 @@ final class LoadEventRepository
         ?string $requestUuid,
         int $quantityMultiplier,
         string $result,
-        array $payload
-    ): bool {
-        return (bool) \Db::getInstance()->insert('cartpreset_load_event', [
+        array $payload = []
+    ): void {
+        \Db::getInstance()->insert('cartpreset_load_event', [
             'id_cart' => $idCart,
             'id_cartpreset' => $idCartPreset,
             'id_customer' => $idCustomer,
             'source' => pSQL($source),
             'request_uuid' => $requestUuid !== null ? pSQL($requestUuid) : null,
-            'quantity_multiplier' => max(1, $quantityMultiplier),
+            'quantity_multiplier' => $quantityMultiplier,
             'result' => pSQL($result),
-            'payload' => pSQL(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}'),
+            'payload' => pSQL((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
             'date_add' => date('Y-m-d H:i:s'),
         ]);
     }

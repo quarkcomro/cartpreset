@@ -1,45 +1,26 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Cart Preset legacy admin controller used for the first PS9-only MVP.
- */
-
 if (!defined('_PS_VERSION_')) {
     exit;
 }
 
-require_once dirname(__DIR__, 2) . '/classes/CartPresetModel.php';
+require_once _PS_MODULE_DIR_ . 'cartpreset/classes/CartPresetModel.php';
 
-use CartPreset\Repository\PresetItemRepository;
-use CartPreset\Repository\PresetRepository;
-use CartPreset\Service\AdminItemsTextParser;
+use CartPreset\Service\PresetDefinitionSynchronizer;
 
 class AdminCartPresetController extends ModuleAdminController
 {
     public function __construct()
     {
         $this->table = 'cartpreset';
-        $this->identifier = 'id_cartpreset';
         $this->className = 'CartPresetModel';
+        $this->identifier = 'id_cartpreset';
         $this->bootstrap = true;
         $this->lang = false;
-        $this->module = Module::getInstanceByName('cartpreset');
-
-        $idLang = (int) Context::getContext()->language->id;
-        $idShop = (int) Context::getContext()->shop->id;
-
-        $this->_select = 'pl.`name` AS shell_name, p.`reference` AS shell_reference';
-        $this->_join = '
-            LEFT JOIN `' . _DB_PREFIX_ . 'product` p ON p.`id_product` = a.`id_product_shell`
-            LEFT JOIN `' . _DB_PREFIX_ . 'product_lang` pl
-                ON pl.`id_product` = p.`id_product`
-               AND pl.`id_lang` = ' . $idLang . '
-               AND pl.`id_shop` = ' . $idShop;
-        $this->_where = ' AND a.`id_shop` = ' . $idShop;
-
         $this->addRowAction('edit');
         $this->addRowAction('delete');
+        $this->module = Module::getInstanceByName('cartpreset');
 
         $this->fields_list = [
             'id_cartpreset' => [
@@ -50,27 +31,19 @@ class AdminCartPresetController extends ModuleAdminController
             'id_product_shell' => [
                 'title' => $this->trans('Shell product ID', [], 'Modules.Cartpreset.Admin'),
                 'align' => 'center',
-                'class' => 'fixed-width-sm',
-            ],
-            'shell_name' => [
-                'title' => $this->trans('Shell product', [], 'Modules.Cartpreset.Admin'),
-                'filter_key' => 'pl!name',
-            ],
-            'add_mode' => [
-                'title' => $this->trans('Mode', [], 'Modules.Cartpreset.Admin'),
             ],
             'active' => [
                 'title' => $this->trans('Enabled', [], 'Admin.Global'),
                 'active' => 'status',
                 'type' => 'bool',
                 'align' => 'center',
-                'class' => 'fixed-width-sm',
-                'filter_key' => 'a!active',
+            ],
+            'add_mode' => [
+                'title' => $this->trans('Add mode', [], 'Modules.Cartpreset.Admin'),
             ],
             'date_upd' => [
                 'title' => $this->trans('Updated', [], 'Admin.Global'),
                 'type' => 'datetime',
-                'align' => 'right',
             ],
         ];
 
@@ -79,21 +52,19 @@ class AdminCartPresetController extends ModuleAdminController
 
     public function renderForm()
     {
-        /** @var CartPresetModel|false $obj */
-        $obj = $this->loadObject(true);
-        if (!$obj) {
+        if (!($obj = $this->loadObject(true))) {
             return false;
         }
 
         $this->fields_form = [
             'legend' => [
                 'title' => $this->trans('Cart Preset', [], 'Modules.Cartpreset.Admin'),
-                'icon' => 'icon-shopping-cart',
+                'icon' => 'icon-cubes',
             ],
             'input' => [
                 [
                     'type' => 'switch',
-                    'label' => $this->trans('Enabled', [], 'Admin.Global'),
+                    'label' => $this->trans('Active', [], 'Admin.Global'),
                     'name' => 'active',
                     'is_bool' => true,
                     'values' => [
@@ -106,8 +77,7 @@ class AdminCartPresetController extends ModuleAdminController
                     'label' => $this->trans('Shell product ID', [], 'Modules.Cartpreset.Admin'),
                     'name' => 'id_product_shell',
                     'required' => true,
-                    'class' => 'fixed-width-sm',
-                    'desc' => $this->trans('Create a normal PrestaShop product first. This product will appear in categories and product lists and will represent the preset.', [], 'Modules.Cartpreset.Admin'),
+                    'desc' => $this->trans('This product is displayed in catalog. Its native add-to-cart is replaced by the preset configurator.', [], 'Modules.Cartpreset.Admin'),
                 ],
                 [
                     'type' => 'select',
@@ -116,7 +86,7 @@ class AdminCartPresetController extends ModuleAdminController
                     'options' => [
                         'query' => [
                             ['id' => 'add', 'name' => $this->trans('Add to existing cart', [], 'Modules.Cartpreset.Admin')],
-                            ['id' => 'replace', 'name' => $this->trans('Replace cart contents', [], 'Modules.Cartpreset.Admin')],
+                            ['id' => 'replace', 'name' => $this->trans('Replace existing cart contents', [], 'Modules.Cartpreset.Admin')],
                         ],
                         'id' => 'id',
                         'name' => 'name',
@@ -126,28 +96,27 @@ class AdminCartPresetController extends ModuleAdminController
                     'type' => 'text',
                     'label' => $this->trans('Cart rule ID', [], 'Modules.Cartpreset.Admin'),
                     'name' => 'id_cart_rule',
-                    'class' => 'fixed-width-sm',
-                    'desc' => $this->trans('Optional. The cart rule is applied after the component products are added.', [], 'Modules.Cartpreset.Admin'),
+                    'desc' => $this->trans('Optional. Applied after components are added.', [], 'Modules.Cartpreset.Admin'),
                 ],
                 [
-                    'type' => 'text',
+                    'type' => 'datetime',
                     'label' => $this->trans('Valid from', [], 'Modules.Cartpreset.Admin'),
                     'name' => 'valid_from',
-                    'placeholder' => 'YYYY-MM-DD HH:MM:SS',
+                    'required' => false,
                 ],
                 [
-                    'type' => 'text',
+                    'type' => 'datetime',
                     'label' => $this->trans('Valid to', [], 'Modules.Cartpreset.Admin'),
                     'name' => 'valid_to',
-                    'placeholder' => 'YYYY-MM-DD HH:MM:SS',
+                    'required' => false,
                 ],
                 [
                     'type' => 'textarea',
-                    'label' => $this->trans('Component products', [], 'Modules.Cartpreset.Admin'),
-                    'name' => 'items_lines',
-                    'rows' => 10,
-                    'cols' => 80,
-                    'desc' => $this->trans('One line per component: id_product,id_product_attribute,quantity,position,required,allow_quantity_change. Use 0 for id_product_attribute when the product has no combination.', [], 'Modules.Cartpreset.Admin'),
+                    'label' => $this->trans('Preset configuration', [], 'Modules.Cartpreset.Admin'),
+                    'name' => 'configuration_source',
+                    'rows' => 24,
+                    'cols' => 100,
+                    'desc' => $this->configurationHelp(),
                 ],
             ],
             'submit' => [
@@ -155,66 +124,92 @@ class AdminCartPresetController extends ModuleAdminController
             ],
         ];
 
-        if (Group::isFeatureActive()) {
-            $groups = Group::getGroups($this->default_form_language, true);
-            $this->fields_form['input'][] = [
-                'type' => 'group',
-                'label' => $this->trans('Group access', [], 'Modules.Cartpreset.Admin'),
-                'name' => 'groupBox',
-                'values' => $groups,
-                'required' => false,
-                'hint' => $this->trans('Leave all unchecked to allow all groups.', [], 'Modules.Cartpreset.Admin'),
-            ];
-
-            /** @var PresetRepository $presetRepository */
-            $presetRepository = $this->module->service(PresetRepository::class);
-            $selectedGroups = $obj->id ? $presetRepository->getPresetGroups((int) $obj->id) : [];
-            foreach ($groups as $group) {
-                $this->fields_value['groupBox_' . (int) $group['id_group']] = in_array((int) $group['id_group'], $selectedGroups, true);
-            }
+        if (!$obj->id_shop) {
+            $this->fields_value['id_shop'] = (int) Context::getContext()->shop->id;
         }
-
-        /** @var PresetItemRepository $itemRepository */
-        $itemRepository = $this->module->service(PresetItemRepository::class);
-        $this->fields_value['items_lines'] = $obj->id ? $itemRepository->toTextLines((int) $obj->id) : '';
-        $this->fields_value['id_shop'] = (int) Context::getContext()->shop->id;
 
         return parent::renderForm();
     }
 
-    public function processSave()
+    public function postProcess()
     {
-        /** @var AdminItemsTextParser $parser */
-        $parser = $this->module->service(AdminItemsTextParser::class);
-        $parsed = $parser->parse((string) Tools::getValue('items_lines', ''));
+        $result = parent::postProcess();
 
-        if ($parsed['errors'] !== []) {
-            foreach ($parsed['errors'] as $error) {
-                $this->errors[] = $error;
+        if (Tools::isSubmit('submitAddcartpreset') || Tools::isSubmit('submitAddcartpresetAndStay')) {
+            $idCartPreset = (int) Tools::getValue('id_cartpreset');
+            if ($idCartPreset <= 0 && isset($this->object) && Validate::isLoadedObject($this->object)) {
+                $idCartPreset = (int) $this->object->id;
             }
 
-            return false;
-        }
-
-        $object = parent::processSave();
-
-        if ($object instanceof CartPresetModel && Validate::isLoadedObject($object)) {
-            /** @var PresetItemRepository $itemRepository */
-            $itemRepository = $this->module->service(PresetItemRepository::class);
-            $itemRepository->replaceItems((int) $object->id, $parsed['items']);
-
-            /** @var PresetRepository $presetRepository */
-            $presetRepository = $this->module->service(PresetRepository::class);
-            $groupIds = [];
-            if (Group::isFeatureActive()) {
-                $posted = Tools::getValue('groupBox', []);
-                if (is_array($posted)) {
-                    $groupIds = array_map('intval', $posted);
+            if ($idCartPreset > 0) {
+                /** @var CartPreset $module */
+                $module = $this->module;
+                /** @var PresetDefinitionSynchronizer $sync */
+                $sync = $module->service(PresetDefinitionSynchronizer::class);
+                $errors = $sync->synchronize($idCartPreset, (string) Tools::getValue('configuration_source'));
+                foreach ($errors as $error) {
+                    $this->errors[] = $error;
                 }
             }
-            $presetRepository->replaceGroups((int) $object->id, $groupIds);
         }
 
-        return $object;
+        return $result;
+    }
+
+    private function configurationHelp(): string
+    {
+        return '<pre>' . htmlspecialchars(<<<'HELP'
+Example:
+[group radiator]
+type = category_selector
+label = Radiator
+required = 1
+source_category = 12
+max_quantity = 10
+
+[group valve_flow]
+type = single_choice
+label = Flow valve
+required = 1
+
+[item valve_simple]
+group = valve_flow
+id_product = 123
+label = Simple flow valve
+default_quantity = 1
+
+[item valve_thermostatic]
+group = valve_flow
+id_product = 124
+label = Thermostatic flow valve
+default_quantity = 1
+
+[group fittings]
+type = fixed_components
+label = Straight route fittings
+
+[item elbow_mf_90]
+group = fittings
+id_product = 200
+label = Elbow MF 90
+default_quantity = 2
+min_quantity = 0
+max_quantity = 99
+allow_zero = 1
+editable_quantity = 1
+
+[group obstacles]
+type = quantity_input
+label = Obstacles to bypass
+quantity_key = obstacle_count
+default_value = 0
+min_quantity = 0
+max_quantity = 10
+
+[rule extra_elbows_for_obstacle]
+priority = 10
+condition = input:obstacle_count > 0
+effect = item:elbow_mf_90 += input:obstacle_count * 4
+HELP, ENT_QUOTES, 'UTF-8') . '</pre>';
     }
 }

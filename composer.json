@@ -1,6 +1,6 @@
 {
   "name": "quarkcomro/cartpreset",
-  "description": "PrestaShop 9 module that displays preconfigured carts as catalog products.",
+  "description": "Configurable cart presets for PrestaShop 9",
   "type": "prestashop-module",
   "license": "MIT",
   "autoload": {

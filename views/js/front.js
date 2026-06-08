@@ -1,139 +1,132 @@
 (function () {
   'use strict';
 
-  var shellProductIds = (window.cartpresetShellProductIds || []).map(function (id) {
-    return parseInt(id, 10);
-  });
-
-  if (!shellProductIds.length || !window.cartpresetAddUrl) {
-    return;
-  }
-
-  function isShellProduct(idProduct) {
-    return shellProductIds.indexOf(parseInt(idProduct, 10)) !== -1;
-  }
-
-  function getFormProductId(form) {
-    var input = form.querySelector('[name="id_product"]');
-    return input ? parseInt(input.value, 10) : 0;
-  }
-
-  function getFormQuantity(form) {
-    var input = form.querySelector('[name="qty"], [name="quantity_wanted"], #quantity_wanted');
-    var quantity = input ? parseInt(input.value, 10) : 1;
-    return quantity > 0 ? quantity : 1;
-  }
-
   function uuid() {
-    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-      return window.crypto.randomUUID().replace(/-/g, '');
+    if (window.crypto && window.crypto.getRandomValues) {
+      var data = new Uint8Array(16);
+      window.crypto.getRandomValues(data);
+      return Array.prototype.map.call(data, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
     }
-
-    return String(Date.now()) + String(Math.random()).replace(/\D/g, '').slice(0, 12);
+    return String(Date.now()) + String(Math.random()).slice(2);
   }
 
-  function setBusy(form, busy) {
-    var buttons = form.querySelectorAll('[type="submit"], [data-button-action="add-to-cart"], .add-to-cart');
-    buttons.forEach(function (button) {
-      button.disabled = busy;
-      button.classList.toggle('cartpreset-loading', busy);
+  function postForm(form, callback) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action, true);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) {
+        return;
+      }
+      var data = {};
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch (e) {
+        data = { success: false, errors: ['Invalid server response.'] };
+      }
+      callback(data);
+    };
+    xhr.send(new FormData(form));
+  }
+
+  function bindConfiguratorForms() {
+    document.querySelectorAll('.cartpreset-config-form').forEach(function (form) {
+      if (form.dataset.cartpresetBound === '1') {
+        return;
+      }
+      form.dataset.cartpresetBound = '1';
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var uuidInput = form.querySelector('input[name="request_uuid"]');
+        if (uuidInput) {
+          uuidInput.value = uuid();
+        }
+        var errors = form.querySelector('.cartpreset-errors');
+        if (errors) {
+          errors.textContent = '';
+        }
+        postForm(form, function (response) {
+          if (response.success) {
+            if (window.cartpresetRedirectToCart && response.cart_url) {
+              window.location.href = response.cart_url;
+              return;
+            }
+            window.location.reload();
+            return;
+          }
+          if (errors) {
+            errors.textContent = (response.errors || ['Could not add preset.']).join(' ');
+          }
+        });
+      });
     });
   }
 
-  function addPreset(form) {
-    var idProduct = getFormProductId(form);
-    if (!isShellProduct(idProduct)) {
-      return false;
-    }
-
-    setBusy(form, true);
-
-    var body = new URLSearchParams();
-    body.append('id_product_shell', String(idProduct));
-    body.append('quantity', String(getFormQuantity(form)));
-    body.append('request_uuid', uuid());
-    body.append('token', window.cartpresetFrontToken || '');
-
-    fetch(window.cartpresetAddUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        'X-Requested-With': 'XMLHttpRequest'
-      },
-      body: body.toString()
-    })
-      .then(function (response) {
-        return response.json().then(function (json) {
-          json.httpStatus = response.status;
-          return json;
+  function bindInstanceForms() {
+    document.querySelectorAll('.cartpreset-instance-action').forEach(function (form) {
+      if (form.dataset.cartpresetBound === '1') {
+        return;
+      }
+      form.dataset.cartpresetBound = '1';
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        postForm(form, function (response) {
+          if (response.success || response.refresh) {
+            window.location.reload();
+          }
         });
-      })
-      .then(function (payload) {
-        var event;
-        if (typeof window.CustomEvent === 'function') {
-          event = new CustomEvent('cartpreset:added', { detail: payload });
-          document.dispatchEvent(event);
-        }
-
-        if (payload.success && window.prestashop && typeof window.prestashop.emit === 'function') {
-          window.prestashop.emit('updateCart', {
-            reason: { linkAction: 'cartpreset-add' },
-            resp: payload
-          });
-        }
-
-        if (payload.success && window.cartpresetRedirectToCart && payload.redirect_url) {
-          window.location.href = payload.redirect_url;
-          return;
-        }
-
-        if (!payload.success) {
-          window.alert(payload.message || 'The cart preset could not be added.');
-        }
-      })
-      .catch(function () {
-        window.alert('The cart preset could not be added.');
-      })
-      .finally(function () {
-        setBusy(form, false);
       });
-
-    return true;
+    });
   }
 
-  document.addEventListener('submit', function (event) {
-    var form = event.target;
-    if (!(form instanceof HTMLFormElement)) {
+  function markComponentLines() {
+    if (!window.cartpresetHideComponentLines) {
       return;
     }
+    document.querySelectorAll('.cartpreset-component-marker').forEach(function (marker) {
+      var row = marker.closest('.cart-item') || marker.closest('.product-line-grid');
+      if (row) {
+        row.classList.add('cartpreset-managed-component-line');
+      }
+    });
+  }
 
-    var idProduct = getFormProductId(form);
-    if (!isShellProduct(idProduct)) {
+  function interceptShellNativeButtons() {
+    var ids = window.cartpresetShellProductIds || [];
+    if (!ids.length) {
       return;
     }
+    document.querySelectorAll('[data-button-action="add-to-cart"], .add-to-cart').forEach(function (button) {
+      var form = button.closest('form');
+      if (!form) {
+        return;
+      }
+      var idInput = form.querySelector('input[name="id_product"]');
+      var productId = idInput ? parseInt(idInput.value, 10) : 0;
+      if (ids.indexOf(productId) === -1) {
+        return;
+      }
+      button.textContent = button.textContent || 'Configure';
+      button.addEventListener('click', function (event) {
+        var configurator = document.querySelector('.cartpreset-configurator[data-cartpreset-id]');
+        if (configurator) {
+          event.preventDefault();
+          configurator.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, true);
+    });
+  }
 
-    event.preventDefault();
-    event.stopPropagation();
-    addPreset(form);
-  }, true);
+  function init() {
+    bindConfiguratorForms();
+    bindInstanceForms();
+    markComponentLines();
+    interceptShellNativeButtons();
+  }
 
-  document.addEventListener('click', function (event) {
-    var target = event.target instanceof Element
-      ? event.target.closest('[data-button-action="add-to-cart"], .add-to-cart')
-      : null;
-
-    if (!target) {
-      return;
-    }
-
-    var form = target.closest('form');
-    if (!form || !isShellProduct(getFormProductId(form))) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-    addPreset(form);
-  }, true);
-}());
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

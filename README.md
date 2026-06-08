@@ -1,73 +1,116 @@
-# Cart Preset
+# Cart Preset for PrestaShop 9
 
-`cartpreset` is a PrestaShop 9-only module that represents a predefined shopping cart as a normal catalog product.
+`cartpreset` is a PrestaShop 9 module that turns a normal catalog product into a configurable preset/bundle shell. The customer configures the preset before adding it to cart. The resulting components are added as real PrestaShop products so prices, taxes, stock, weight, carriers, cart rules and order creation stay native.
 
-## Concept
+## Version
 
-A Cart Preset is linked to a normal PrestaShop product called a **shell product**. The shell product appears in categories, product lists, search results and product pages. When the customer adds the shell product to the cart, the module removes/ignores the shell product and adds the preset's real component products instead.
+MVP `0.2.0`.
 
-Multiple Cart Presets can be added successively to the same shopping cart. Quantities are cumulative. The module uses a request UUID to prevent accidental double-submit from the same browser action.
+## Core concept
 
-## PrestaShop compatibility
+- **Shell product**: the catalog product shown in categories and product lists.
+- **Cart Preset**: the configurable template attached to a shell product.
+- **Groups**: logical areas such as radiator, flow valve, fittings, obstacles.
+- **Items/components**: real PrestaShop products or category-based selections.
+- **Rules**: simple conditional quantity effects, such as adding 4 elbows for each obstacle.
+- **Configured instance**: the exact configuration added by a customer to a cart.
+- **Ledger**: module-owned tables that keep component lines mapped to their configured instance.
 
-- Target: PrestaShop 9.x
-- PHP: 8.1+
-- Backward compatibility with the legacy Silbersaiten module: intentionally not provided
+## Supported MVP group types
 
-## MVP features
+- `fixed_components`: real products with editable/default quantities.
+- `single_choice`: exactly one selected option, useful for mutually exclusive products.
+- `category_selector`: customer selects one product from a category.
+- `quantity_input`: numeric input used by rules.
 
-- Product shell approach: presets are shown as normal products in categories and product lists.
-- Admin page under Catalog > Cart Presets.
-- Component products configured as text lines in the first MVP.
-- Add modes:
-  - add to existing cart
-  - replace cart contents
-- Optional Cart Rule ID applied after adding the components.
-- Optional validity interval.
-- Optional customer group restrictions.
-- Product page block showing the component products.
-- Front JavaScript intercepts shell product add-to-cart forms.
-- `actionCartSave` fallback converts shell products added by native themes/modules.
-- Load events are logged in `cartpreset_load_event`.
+## Example configuration
 
-## First setup
+```ini
+[group radiator]
+type = category_selector
+label = Radiator
+required = 1
+source_category = 12
+max_quantity = 10
 
-1. Install the module ZIP in PrestaShop 9.
-2. Create a normal product in Catalog > Products. This product is the shell product.
-3. Put the shell product in the desired categories.
-4. Go to Catalog > Cart Presets.
-5. Create a Cart Preset and enter the shell product ID.
-6. Add component product lines.
+[group valve_flow]
+type = single_choice
+label = Flow valve
+required = 1
 
-Component line format:
+[item valve_simple]
+group = valve_flow
+id_product = 123
+label = Simple flow valve
+default_quantity = 1
 
-```text
-id_product,id_product_attribute,quantity,position,required,allow_quantity_change
+[item valve_thermostatic]
+group = valve_flow
+id_product = 124
+label = Thermostatic flow valve
+default_quantity = 1
+
+[group fittings]
+type = fixed_components
+label = Straight route fittings
+
+[item copper_tee]
+group = fittings
+id_product = 201
+label = Copper tee
+default_quantity = 1
+editable_quantity = 1
+allow_zero = 1
+
+[item threaded_connector]
+group = fittings
+id_product = 202
+label = Threaded connector
+default_quantity = 1
+editable_quantity = 1
+allow_zero = 1
+
+[item elbow_mf_90]
+group = fittings
+id_product = 200
+label = Elbow MF 90
+default_quantity = 2
+min_quantity = 0
+max_quantity = 99
+allow_zero = 1
+editable_quantity = 1
+
+[item equal_tee]
+group = fittings
+id_product = 203
+label = Equal tee
+default_quantity = 2
+editable_quantity = 1
+allow_zero = 1
+
+[group obstacles]
+type = quantity_input
+label = Obstacles to bypass
+quantity_key = obstacle_count
+default_value = 0
+min_quantity = 0
+max_quantity = 10
+
+[rule extra_elbows_for_obstacle]
+priority = 10
+condition = input:obstacle_count > 0
+effect = item:elbow_mf_90 += input:obstacle_count * 4
 ```
 
-Examples:
+## Cart behavior
 
-```text
-42,0,1,0,1,0
-51,123,2,1,1,0
-```
+Components are inserted as real products. Each component line is linked to a configured preset instance through the module ledger and a PrestaShop customization ID. This keeps identical products from different preset instances separable.
 
-Use `0` for `id_product_attribute` when the component product has no combination.
+The module displays a configured-preset summary in the cart footer and marks component lines. By default, component line controls are visually disabled so changes are made at configured-preset level.
 
-## Important constraints in v0.1.0
+## Current limitations
 
-- Nested presets are intentionally rejected: a preset component cannot itself be a shell product.
-- The shell product should not be used as a real orderable item. It is a catalog representation of the preset.
-- Component management UI is intentionally simple in this first version; a Symfony Grid/Form implementation is planned for the next iteration.
-- Runtime tests require a PrestaShop 9 installation. The ZIP was generated with static PHP syntax checks, but not with a live PrestaShop runtime.
-
-## Recommended next iterations
-
-- Symfony back-office controller, Grid and Form.
-- Product autocomplete for component selection.
-- Automatic shell product creation.
-- Preset price strategy: manual, component sum, or "from" price.
-- Better stock preview and availability diagnostics.
-- CSV/JSON import/export.
-- QR code for shell product/preset URLs.
-- BO action to validate component products and combinations.
+- The Back Office editor is a text-based MVP format, not a full visual rule builder.
+- Category selector supports product selection; advanced combination selection UI is not yet implemented.
+- Visual grouping depends on theme hooks. Classic-compatible hooks are included, but custom themes may need template integration.
+- Runtime was not tested inside a real PrestaShop 9 shop in this generation environment.
